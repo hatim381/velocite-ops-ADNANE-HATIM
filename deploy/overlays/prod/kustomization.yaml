@@ -1,0 +1,39 @@
+# Environnement de production : plusieurs copies, montée en charge automatique
+# de l'API, budgets d'interruption, frontal sur https://localhost:9443.
+#   kubectl apply -k deploy/overlays/prod
+#
+# Promotion : une version n'arrive ici qu'après avoir tourné en dev. Le tag
+# ci-dessous est le seul endroit où l'on choisit la version de prod.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: velocite-prod
+
+resources:
+  - ../../base
+  - disponibilite.yaml
+
+labels:
+  - pairs:
+      velocite.fr/env: prod
+    includeSelectors: false
+
+images:
+  - name: velocite/api
+    newTag: 2.1.0
+
+patches:
+  - path: frontal.yaml
+  - path: api.yaml
+  # Le nombre de copies de l'API appartient à l'autoscaler : si le manifeste le
+  # fixait aussi, chaque apply le remettrait à sa valeur et le déferait.
+  - target: {kind: Deployment, name: api}
+    patch: |-
+      - op: remove
+        path: /spec/replicas
+  # Deux copies d'ingest et de nginx.
+  - target: {kind: Deployment, name: "(ingest|nginx)"}
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 2
