@@ -1,8 +1,8 @@
 # Déployer VéloCité depuis zéro
 
-A FAIRE, commencé le mardi, complété chaque jour. Le test : un binôme qui
+Complété chaque jour (sections 1 à 4 et 7 : jour 2). Le test : quelqu'un qui
 n'a jamais vu ce dépôt monte la plateforme en suivant ce document, sans
-vous poser de question. Toutes les commandes pour PowerShell (Windows, macOS
+poser de question. Toutes les commandes pour PowerShell (Windows, macOS
 ou Linux), depuis la racine du dépôt.
 
 ## 1. Ce qu'il faut sur le poste
@@ -74,11 +74,108 @@ une erreur de kubeadm.
 $env:TF_VAR_phrase_etat = Read-Host "Phrase du state"
 ```
 
+La phrase chiffre les states des couches 10 et 20, qui contiennent les mots de
+passe générés. Au moins 16 caractères (sinon : `passphrase is too short`). Elle
+se garde hors du dépôt (gestionnaire de mots de passe), ne s'écrit dans aucun
+fichier, et se retape dans chaque nouveau terminal. Perdue : on ne peut plus
+lire les states ; le cluster continue de tourner, mais il faut tout recréer
+avec de nouveaux secrets.
+
 ## 3. Tout monter, en une commande
+
+Après avoir défini la phrase :
+
+```powershell
+./scripts/up.ps1 -Env dev
+```
+
+Le script vérifie les prérequis (outils, Docker en cgroup v2, phrase), puis
+enchaîne : le cluster (couche 00), les images VéloCité chargées dans kind,
+les outils (couche 10), l'environnement (couche 20). Chaque étape est
+chronométrée ; le relevé s'affiche à la fin. Relancé, il ne change rien.
+
+Options : `-SansImages` saute la construction des images (déjà chargées) ;
+`-Leger` crée un seul nœud et retire Loki et Alloy (poste à 8 Go).
 
 ## 4. Les étapes, une par une
 
 Pour chaque étape : la commande, ce qu'on doit voir, comment le vérifier.
+
+### 4.1 Libérer le port 8443
+
+Depuis `app`, si VéloCité tourne encore en Docker Compose :
+
+```powershell
+docker compose down
+```
+
+Sans `-v` : les conteneurs s'arrêtent, les données restent.
+
+### 4.2 Le cluster (couche 00)
+
+```powershell
+docker pull "mirror.gcr.io/kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed"
+tofu -chdir=infra/00-cluster init
+tofu -chdir=infra/00-cluster plan
+tofu -chdir=infra/00-cluster apply
+```
+
+Le plan annonce `1 to add, 0 to change, 0 to destroy` : un cluster `velocite`,
+un control-plane qui publie 30443 vers 8443 et 30444 vers 9443 sur
+`127.0.0.1`, un worker. Vérifier :
+
+```powershell
+kubectl config use-context kind-velocite
+kubectl get nodes
+tofu -chdir=infra/00-cluster plan
+```
+
+Attendu : `velocite-control-plane` et `velocite-worker` en `Ready`
+(Kubernetes v1.36.4), puis `No changes.` au second plan.
+
+### 4.3 Les outils (couche 10)
+
+La phrase définie :
+
+```powershell
+tofu -chdir=infra/10-outils init
+tofu -chdir=infra/10-outils apply
+kubectl get pods -n argo
+kubectl get pods -n observabilite
+```
+
+Attendu : `11 added`, puis tous les pods en `Running`, colonne READY pleine :
+Argo (serveur, contrôleur), Prometheus (serveur, alertmanager,
+kube-state-metrics, pushgateway), Grafana, Loki, Alloy. metrics-server tourne
+dans `kube-system`. Deux à cinq minutes.
+
+### 4.4 L'environnement dev (couche 20)
+
+```powershell
+tofu -chdir=infra/20-env init
+tofu -chdir=infra/20-env workspace select -or-create dev
+tofu -chdir=infra/20-env validate
+tofu -chdir=infra/20-env plan '-var-file=envs/dev.tfvars'
+tofu -chdir=infra/20-env apply '-var-file=envs/dev.tfvars'
+```
+
+Les apostrophes autour de `-var-file=...` sont nécessaires dans PowerShell :
+sans elles, il coupe l'option au niveau du point (`Too many command line
+arguments`).
+
+Attendu : `45 to add`, puis `45 added`. Vérifier sans afficher de secret :
+
+```powershell
+kubectl -n velocite-dev get quota,limitrange,networkpolicy,secrets
+kubectl -n velocite-dev run essai --image=mirror.gcr.io/library/busybox:1.37 --restart=Never -- id
+tofu -chdir=infra/20-env plan '-var-file=envs/dev.tfvars'
+```
+
+Attendu : le quota `plafonds`, le LimitRange `defauts`, les règles
+`tout-refuser` et `autoriser-dns`, six Secrets (dont `velocite-db` à 9 clés et
+`velocite-app` à 8). Le pod `essai` est refusé :
+`Forbidden ... violates PodSecurity "restricted:latest"`. C'est le résultat
+voulu. Le dernier plan répond `No changes.`
 
 ## 5. Accéder à la plateforme
 
@@ -88,4 +185,11 @@ Pour chaque étape : la commande, ce qu'on doit voir, comment le vérifier.
 
 | Symptôme | Cause probable | Que faire |
 |---|---|---|
-| | | |
+| `seed` sort en code 75, `jamais_pret cible=postgres` (Compose) | une ancienne base garde l'ancien mot de passe | `docker compose down -v`, puis `docker compose up -d` |
+| `port 8443 ... already allocated` | VéloCité tourne encore en Compose, ou un ancien cluster | `docker compose down` depuis `app` ; `kind get clusters` |
+| `passphrase is too short` | phrase du state de moins de 16 caractères | la redéfinir, plus longue |
+| `Too many command line arguments` sur `-var-file` | PowerShell coupe l'option au point | l'écrire entre apostrophes : `'-var-file=envs/dev.tfvars'` |
+| `Workspace dev mais env = prod` | mauvais fichier de variables pour ce workspace | changer de fichier ou de workspace |
+| `decryption failed` | mauvaise phrase du state, pas un verrou | retaper la bonne phrase ; rien n'est perdu |
+| Le pod `essai` démarre | étiquettes Pod Security absentes | relire `modules/espace/main.tf` |
+| Plan : `1 to destroy, 1 to add` sur le cluster | un argument qui recrée le cluster a changé | ne pas taper `yes` : relire le plan |

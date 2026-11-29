@@ -39,10 +39,21 @@ if (-not $SansImages) {
     }
 }
 
-# A FAIRE : les outils du cluster (infra/10-outils), avec -var=leger=true
-#           si -Leger.
-# A FAIRE : l'environnement $Env (infra/20-env) : workspace, puis apply avec
-#           le bon fichier de variables.
+# "$valeurLeger" et non "$leger" : PowerShell ne distingue pas la casse des
+# variables, et $leger écraserait le switch $Leger.
+$valeurLeger = if ($Leger) { "true" } else { "false" }
+
+Invoke-Etape "Outils du cluster (infra/10-outils)" {
+    Invoke-Commande tofu "-chdir=$Racine/infra/10-outils" init -input=false
+    Invoke-Commande tofu "-chdir=$Racine/infra/10-outils" apply -input=false -auto-approve "-var=leger=$valeurLeger"
+}
+
+Invoke-Etape "Environnement $Env : namespace, garde-fous, secrets (infra/20-env)" {
+    Invoke-Commande tofu "-chdir=$Racine/infra/20-env" init -input=false
+    Invoke-Commande tofu "-chdir=$Racine/infra/20-env" workspace select -or-create $Env
+    Invoke-Commande tofu "-chdir=$Racine/infra/20-env" apply -input=false -auto-approve "-var-file=envs/$Env.tfvars"
+}
+
 # A FAIRE : les applications (deploy/overlays/$Env) ; attendre que chaque
 #           service soit prêt et que le Job d'initialisation soit terminé.
 # A FAIRE : le bilan quotidien (workflows/).

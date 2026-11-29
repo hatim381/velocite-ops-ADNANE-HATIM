@@ -115,12 +115,19 @@ locals {
   }
 }
 
-# A FAIRE (atelier 4) : le Secret "velocite-db". Ses clés :
-#   postgres_password, pg_svc_api, pg_svc_ingest, pg_svc_batch, pg_svc_seed
-#     (les mots de passe générés plus haut, dans local.mdp)
-#   database_url_api, database_url_ingest, database_url_batch, database_url_seed
-#     (déjà calculées dans local.url_db)
-# Indice : merge() assemble deux maps en une.
+# Le Secret de la base : les 5 mots de passe PostgreSQL et les 4 URL de
+# connexion. Les URL sont construites avec les mêmes mots de passe : client et
+# serveur restent d'accord.
+resource "kubernetes_secret_v1" "db" {
+  metadata {
+    name      = "velocite-db"
+    namespace = var.namespace
+  }
+  data = merge(
+    { for k in ["postgres_password", "pg_svc_api", "pg_svc_ingest", "pg_svc_batch", "pg_svc_seed"] : k => local.mdp[k] },
+    local.url_db,
+  )
+}
 
 resource "kubernetes_secret_v1" "redis" {
   metadata {
@@ -138,11 +145,22 @@ resource "kubernetes_secret_v1" "redis" {
   }
 }
 
-# A FAIRE (atelier 4) : le Secret "velocite-app". Ses clés :
-#   admin_password, service_password, datasci_password, analyst_password,
-#   support_password (dans local.mdp)
-#   jwt_secret et ingest_device_key (random_password.jetons)
-#   pseudo_key (random_id.hex32, au format hexadécimal)
+# Le Secret de l'application : les 5 mots de passe des comptes, le jeton de
+# signature, la clé des vélos et la clé de pseudonymisation.
+resource "kubernetes_secret_v1" "app" {
+  metadata {
+    name      = "velocite-app"
+    namespace = var.namespace
+  }
+  data = merge(
+    { for k in ["admin_password", "service_password", "datasci_password", "analyst_password", "support_password"] : k => local.mdp[k] },
+    {
+      jwt_secret        = random_password.jetons["jwt_secret"].result
+      ingest_device_key = random_password.jetons["ingest_device_key"].result
+      pseudo_key        = random_id.hex32["pseudo_key"].hex
+    },
+  )
+}
 
 resource "kubernetes_secret_v1" "garage" {
   metadata {
