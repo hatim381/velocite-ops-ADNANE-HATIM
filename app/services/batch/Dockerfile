@@ -25,6 +25,12 @@ ENV PATH=/opt/venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
     APP_VERSION=${APP_VERSION}
 # pip ne sert plus à l'exécution : on le retire, avec les bibliothèques qu'il
 # embarque (et leurs vulnérabilités). Un conteneur ne s'installe pas de paquet.
+# Les paquets Debian de l'image de base reçoivent des correctifs après la date
+# de son digest : on applique ceux qui sont publiés, puis on vide le cache.
+# Sans cette ligne, Trivy bloque la CI sur des failles HIGH corrigeables.
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/*
 RUN python -m pip uninstall -y -q pip \
  && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin velocite
 COPY --from=construction /opt/venv /opt/venv

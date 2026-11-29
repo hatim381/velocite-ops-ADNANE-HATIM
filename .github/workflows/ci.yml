@@ -47,6 +47,10 @@ jobs:
         run: >
           trivy image --quiet
           --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
-          velocite/batch:ci  
+          velocite/batch:ci
 
-      # A FAIRE : construction, analyse, utilisateur.
+      - name: Le conteneur ne tourne pas en root
+        run: |
+          u=$(docker image inspect --format '{{.Config.User}}' velocite/batch:ci)
+          echo "utilisateur : ${u:-root}"
+          test "$u" = "10001:10001"
