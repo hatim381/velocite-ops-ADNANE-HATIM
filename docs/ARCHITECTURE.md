@@ -1,7 +1,7 @@
 # Architecture cible de VéloCité sur Kubernetes
 
-A FAIRE. Un croquis le lundi (atelier 1), la version finale le mercredi
-(après l'atelier 5). Ce document se lit avant `DEPLOIEMENT.md` et
+Croquis du lundi (atelier 1) en place ; la version Kubernetes complète vient
+après l'atelier 5. Ce document se lit avant `DEPLOIEMENT.md` et
 `RUNBOOK.md` : ce qui tourne, où, et pourquoi.
 
 ## Vue d'ensemble
@@ -41,11 +41,57 @@ flowchart LR
   mailer --> smtp
 ```
 
-Votre schéma :
+Votre schéma (croquis du lundi, VéloCité en Docker Compose) :
 
 ```mermaid
 flowchart LR
+  poste([Poste]) -- "HTTPS 127.0.0.1:8443" --> nginx
+
+  subgraph frontal["Réseau frontal"]
+    loadgen[loadgen<br/>client témoin]
+  end
+
+  subgraph appli["Réseau appli"]
+    nginx[nginx<br/>frontal TLS]
+    api[api]
+    ingest[ingest]
+  end
+
+  subgraph donnees["Réseau donnees (interne)"]
+    postgres[(postgres)]
+    redis[(redis)]
+    garage[(garage S3)]
+    init_stockage[[init-stockage<br/>job]]
+    seed[[seed<br/>job]]
+    batch[[batch<br/>job, profil batch]]
+  end
+
+  loadgen -- 8443 --> nginx
+  nginx -- 8080 --> api
+  nginx -- 8081 --> ingest
+  api --> postgres
+  api --> redis
+  api --> garage
+  ingest --> postgres
+  batch --> postgres
+  batch --> garage
+  init_stockage --> garage
+  seed --> postgres
+  seed --> garage
 ```
+
+Les flèches montrent qui appelle qui pendant le fonctionnement. L'ordre de
+démarrage (qui attend qui) est dans la section 2 de `INVENTAIRE.md`.
+
+- Seul nginx est joignable depuis le poste, et seulement sur `127.0.0.1`.
+- nginx est dans deux réseaux : `frontal` (côté client témoin) et `appli`
+  (côté API). api et ingest sont dans `appli` et `donnees`.
+- Le réseau `donnees` est interne : les bases n'ont aucun accès vers
+  l'extérieur, et rien de l'extérieur ne les atteint.
+- Trois volumes gardent les données entre deux lancements : `pgdata`,
+  `redisdata`, `garagedata`.
+- Le job `verif` (profil `verif`, non dessiné) teste le durcissement depuis
+  les réseaux `donnees` et `frontal`.
 
 ## Les layers d'infrastructure
 
