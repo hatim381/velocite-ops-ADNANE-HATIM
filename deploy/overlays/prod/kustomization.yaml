@@ -20,7 +20,7 @@ labels:
 
 images:
   - name: velocite/api
-    newTag: 2.1.0
+    newTag: 2.2.0
 
 patches:
   - path: frontal.yaml

@@ -60,6 +60,7 @@ spec:
             - {name: S3_SECRET_KEY_FILE, value: /run/secrets/s3_api_secret}
             - {name: JWT_SECRET_FILE, value: /run/secrets/jwt_secret}
             - {name: PSEUDO_KEY_FILE, value: /run/secrets/pseudo_key}
+            - {name: TRIPS_CACHE_TTL, value: "60"}
           ports:
             - {name: http, containerPort: 8080}
             - {name: metriques, containerPort: 9100}
