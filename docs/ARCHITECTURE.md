@@ -97,15 +97,38 @@ démarrage (qui attend qui) est dans la section 2 de `INVENTAIRE.md`.
 
 | Layer | Dossier | Ce qu'il crée | Fréquence |
 |---|---|---|---|
-| | | | |
+| Images | `app/` | programmes, dépendances verrouillées, utilisateur sans privilège | à chaque livraison |
+| 00 | `infra/00-cluster` | cluster kind, 1 control-plane et 1 worker, ports 8443 et 9443 | rare (la détruire détruit tout) |
+| 10 | `infra/10-outils` | metrics-server, Argo, Prometheus, Grafana, Loki, Alloy | quelques fois par an |
+| 20 | `infra/20-env` | namespace, quota, limites, réseau fermé, secrets | par environnement |
+| Applications | `deploy/base` et `deploy/overlays/` | Services, Deployments, StatefulSets, Job, règles réseau | à chaque version |
 
 ## Les deux environnements
 
 | | dev | prod |
 |---|---|---|
-| | | |
+| Namespace | `velocite-dev` | `velocite-prod` |
+| Entrée HTTPS | `https://localhost:8443` (NodePort 30443) | `https://localhost:9443` (NodePort 30444) |
+| API | 1 copie | autoscaler de 2 à 4 copies, cible 70 % du CPU |
+| ingest et nginx | 1 copie | 2 copies |
+| Budgets d'interruption | aucun | api, ingest et nginx, au moins 1 disponible |
+| Quota | 2 CPU, 4 Gi, 10 Gi, 30 pods | 3 CPU, 6 Gi, 20 Gi, 40 pods |
+| Secrets et certificats | propres à dev | propres à prod |
+
+Les deux partagent `deploy/base` ; chaque overlay ne contient que ses
+différences. Une version tourne en dev avant que le tag de prod ne change.
 
 ## Ce qui garde la plateforme durcie
+
+- Pod Security `restricted` sur chaque namespace : ni root, ni capacités, ni
+  escalade de privilèges.
+- Système de fichiers en lecture seule, `emptyDir` borné quand il faut écrire.
+- Réseau fermé par défaut ; une NetworkPolicy ouvre chaque flux nécessaire, des
+  deux côtés.
+- Secrets générés par OpenTofu, montés en fichiers, limités aux clés utiles.
+- Mises à jour avec `maxSurge: 1` et `maxUnavailable: 0` : l'ancienne version
+  reste tant que la nouvelle n'est pas prête.
+- Sondes : un pod pas prêt ne reçoit pas de trafic.
 
 ## La supervision
 
