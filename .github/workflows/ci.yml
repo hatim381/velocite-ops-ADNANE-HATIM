@@ -40,4 +40,13 @@ jobs:
       - name: Outils
         run: bash scripts/ci/outils.sh trivy
 
+      - name: Construction
+        run: docker build -t velocite/batch:ci app/services/batch  
+
+      - name: Vulnérabilités corrigeables (bloquant)
+        run: >
+          trivy image --quiet
+          --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+          velocite/batch:ci  
+
       # A FAIRE : construction, analyse, utilisateur.
