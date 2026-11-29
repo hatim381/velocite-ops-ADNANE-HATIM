@@ -13,9 +13,12 @@ images:
   - name: velocite/api
     newTag: 2.1.0
 
-# A FAIRE (atelier 5) :
-#   1. publier le frontal sur le poste : le Service nginx en type NodePort,
-#      port de noeud 30443 (infra/00-cluster le publie sur localhost:8443) ;
-#   2. donner à l'API son nom d'environnement : VELOCITE_ENV=dev.
-# Deux correctifs (patches), un fichier chacun. Vérifier le rendu avant
-# d'appliquer : kubectl kustomize deploy/overlays/dev
+labels:
+  - pairs:
+      velocite.fr/env: dev
+    includeSelectors: false
+
+# Deux correctifs : le frontal publié sur le poste, le nom de l'environnement.
+patches:
+  - path: frontal.yaml
+  - path: api.yaml

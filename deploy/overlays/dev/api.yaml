@@ -1,0 +1,13 @@
+# Le nom de l'environnement, visible dans /version et dans les logs. La liste
+# env se fusionne par nom de variable : les autres ne changent pas.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+spec:
+  template:
+    spec:
+      containers:
+        - name: api
+          env:
+            - {name: VELOCITE_ENV, value: dev}
