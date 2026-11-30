@@ -79,8 +79,87 @@ régénère pas, et une rotation se fait des deux côtés à la fois.
 
 | Paramètre | dev | prod | Où |
 |---|---|---|---|
-| | | | |
+| Namespace Kubernetes | `velocite-dev` | `velocite-prod` | `namespace` dans `deploy/overlays/{dev,prod}/kustomization.yaml` |
+| Variable `VELOCITE_ENV` de l'API | `dev` | `prod` | `deploy/overlays/{dev,prod}/api.yaml` |
+| Version de l'API | `2.2.0` | `2.2.0` | `images.newTag` dans le `kustomization.yaml` de chaque overlay ; promouvoir en prod après validation en dev |
+| Entrée HTTPS nginx | `https://localhost:8443` (NodePort `30443`) | `https://localhost:9443` (NodePort `30444`) | `deploy/overlays/{dev,prod}/frontal.yaml` |
+| Réplicas API | 1 | HPA de 2 à 4, cible CPU 70 % | dev : `deploy/base/api.yaml` ; prod : `deploy/overlays/prod/disponibilite.yaml` |
+| Réplicas ingest et nginx | 1 chacun | 2 chacun | `deploy/overlays/prod/kustomization.yaml` |
+| Réplicas loadgen et redis | 1 chacun | 1 chacun | `deploy/base/loadgen.yaml` et `deploy/base/redis.yaml` |
+| Versions des images communes | tags déclarés dans la base, mêmes images en dev et prod | identiques à dev | `images` dans `deploy/base/kustomization.yaml` ; seul le tag API est surchargé par les overlays |
+| Variables et limites par service | communes aux deux environnements | communes aux deux environnements | manifestes `deploy/base/*.yaml` ; garder secrets et mots de passe dans OpenTofu/Kubernetes Secrets |
+
+Pour contrôler l'état réel sans afficher de secret :
+
+```powershell
+kubectl -n velocite-dev get deployments,statefulsets
+kubectl -n velocite-dev top pods
+kubectl -n velocite-dev describe quota plafonds
+```
+
+`kubectl top` donne la consommation mesurée à l'instant du contrôle ; elle
+varie avec la charge. Les demandes et limites configurées, elles, se lisent
+dans les manifestes de `deploy/base`.
 
 ## Le bilan quotidien
 
+Le modèle est défini dans `workflows/bilan-quotidien.yaml` et planifié par
+`workflows/cron-bilan.yaml`. Le CronWorkflow référence le WorkflowTemplate
+`bilan-quotidien` dans le même namespace.
+
+| Paramètre | Valeur | Emplacement / rôle |
+|---|---|---|
+| Namespace d'exécution | `velocite-dev` (atelier) ; modèle également applicable en prod | Namespace des ressources Argo et des données de l'environnement |
+| Étapes | `extract` → `check` → `aggregate` → `publish` | DAG séquentiel ; une étape ne démarre qu'après le succès de la précédente |
+| Reprises | limite 3 ; expression `lastRetry.exitCode == '75'` | `retryStrategy` du template `etape` ; backoff 10 s, facteur 2, maximum 1 min |
+| Exécutions simultanées | Mutex `bilan-quotidien` | `spec.synchronization.mutexes` ; un seul bilan à la fois dans le namespace |
+| Durée maximale | 3 600 s (1 h) | `spec.activeDeadlineSeconds` du WorkflowTemplate |
+| Signalement final | `onExit: signaler` ; Pushgateway `prometheus-prometheus-pushgateway.observabilite.svc:9091` | Publie `velocite_bilan_dernier_statut` même si le workflow échoue : `1` succès, `0` échec |
+| Taux d'échec injecté | `0` | `BATCH_FAIL_RATE` dans le template `etape` ; `0.3` est réservé au test des reprises et doit être remis à `0` |
+| Planification | `30 2 * * *`, `Europe/Paris` | `workflows/cron-bilan.yaml` ; tous les jours à 02 h 30, `concurrencyPolicy: Forbid` |
+| Délai de démarrage | 3 600 s | `startingDeadlineSeconds` du CronWorkflow |
+| Historique conservé | 3 succès, 5 échecs | `successfulJobsHistoryLimit` et `failedJobsHistoryLimit` |
+| Résultat agrégé | table `daily_region_stats`, clé de date `jour` | Vérifier le nombre de lignes avec `./scripts/compter-bilan.ps1 -Date 2026-03-12 -Env dev` |
+
+Soumission manuelle pour une date, puis vérification du statut et des nœuds :
+
+```powershell
+argo -n velocite-dev submit --from workflowtemplate/bilan-quotidien -p date=2026-03-12
+argo -n velocite-dev get NOM_DU_WORKFLOW
+```
+
+Le contrôle offline du cours porte sur le modèle `workflows/bilan-quotidien.yaml` :
+
+```powershell
+argo lint --offline workflows/bilan-quotidien.yaml
+```
+
 ## Les alertes
+
+Les règles sont déclarées dans `observability/regles/alertes.yaml` et les
+règles d'enregistrement dans `observability/regles/enregistrement.yaml`.
+`infra/10-outils/main.tf` lit ces fichiers pour configurer Prometheus.
+Après toute modification, appliquer la couche 10 et vérifier les règles
+chargées dans l'API Prometheus :
+
+```powershell
+tofu -chdir=infra/10-outils apply
+kubectl get --raw "/api/v1/namespaces/observabilite/services/prometheus-server:80/proxy/api/v1/rules"
+```
+
+| Alerte | Condition | Sévérité / action initiale |
+|---|---|---|
+| `VelociteSansReplicaPret` | Aucun réplica disponible pour `api`, `ingest` ou `nginx` pendant 2 min | Critique ; consulter la section Service indisponible du runbook |
+| `MiseAJourBloquee` | La condition `Progressing=false` d'un déploiement persiste 1 min | Critique ; examiner le nouveau pod et suivre Retour arrière si nécessaire |
+| `BilanEchoue` | `velocite_bilan_dernier_statut == 0` | Critique ; examiner le workflow en échec, ne pas relancer à l'aveugle en cas de code 2 |
+| `BilanEnRetard` | Aucun succès depuis plus de 26 h | Avertissement ; vérifier le CronWorkflow et suivre Reprise du bilan |
+| `BudgetErreurConsommeVite` | Part des échecs au-dessus de 14,4 % sur 1 h et 5 min, par namespace et route | Critique ; vérifier les deux fenêtres, le panneau de disponibilité et les pods |
+| `ExportDataScientist` | Hausse des lignes exportées par le rôle `datascientist` sur 5 min | Avertissement ; vérifier si l'export correspond à une opération attendue |
+
+Les règles ajoutées ont leurs tests dans `observability/tests/alertes_test.yaml`.
+Les valider localement sans toucher au cluster :
+
+```powershell
+./scripts/promtool.ps1 check rules observability/regles/alertes.yaml
+./scripts/promtool.ps1 test rules observability/tests/alertes_test.yaml
+```

@@ -132,6 +132,27 @@ différences. Une version tourne en dev avant que le tag de prod ne change.
 
 ## La supervision
 
+Prometheus collecte les métriques des applications annotées, de
+`kube-state-metrics`, de la Pushgateway et des kubelets. Les règles versionnées
+sont dans `observability/regles/` ; la couche `infra/10-outils` les charge
+dans Prometheus depuis ces fichiers lors d'un `tofu apply`. Prometheus évalue
+les règles puis transmet les alertes à Alertmanager. Les alertes sont
+consultables dans Prometheus, Alertmanager et Grafana ; aucun canal de
+notification externe n'est configuré dans ce laboratoire.
+
+Le client témoin expose ses requêtes par route et code HTTP sur le port 9100.
+La règle de disponibilité mesure ainsi l'expérience du client, tandis que
+`velocite_rows_exported_total` rend visibles les exports data science. Le
+workflow quotidien publie son état dans la Pushgateway pour les alertes de
+bilan. Le tableau de bord Grafana versionné est
+`observability/dashboards/velocite.json` ; `infra/10-outils` le fournit à
+Grafana via une ConfigMap.
+
+Loki stocke les journaux et Alloy les collecte quand le profil n'est pas
+léger. Node Exporter est désactivé : sur kind, les nœuds sont des conteneurs
+du poste et son mode d'exécution demanderait des privilèges incompatibles avec
+le profil `restricted`.
+
 ## Les choix et ce qu'on a écarté
 
 | Choix | Écarté | Pourquoi |

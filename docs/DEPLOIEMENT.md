@@ -179,6 +179,30 @@ voulu. Le dernier plan répond `No changes.`
 
 ## 5. Accéder à la plateforme
 
+Depuis le poste, seul le frontal nginx est publié. Ouvrir l'URL de
+l'environnement voulu :
+
+| Environnement | Adresse HTTPS | Namespace |
+|---|---|---|
+| dev | `https://localhost:8443` | `velocite-dev` |
+| prod | `https://localhost:9443` | `velocite-prod` |
+
+La route `/api/version` indique l'environnement et la version de l'API. Le
+certificat TLS est signé par l'autorité propre à l'environnement ; ne pas
+désactiver la vérification du certificat. Pour valider l'accès TLS, les rôles
+applicatifs et le durcissement réseau depuis la racine du dépôt :
+
+```powershell
+./scripts/smoke.ps1 -Env dev
+./scripts/smoke.ps1 -Env prod
+```
+
+Le script récupère l'autorité de certification depuis le state OpenTofu,
+teste l'API et vérifie qu'un pod non autorisé ne peut pas joindre PostgreSQL.
+Les mots de passe et autres secrets restent dans les Secrets Kubernetes ; ils
+ne sont pas copiés dans ce document. Seuls les flux nécessaires entre
+services sont ouverts par les NetworkPolicy, les autres restent fermés.
+
 ## 6. Tout détruire
 
 ## 7. Quand ça bloque
