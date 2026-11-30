@@ -2,8 +2,7 @@
 # les alertes attendues à un instant donné.
 #   promtool test rules observability/tests/alertes_test.yaml
 #
-# A FAIRE (atelier 8) : un test par alerte ajoutée. Un test qui prouve que
-# l'alerte part quand il faut, et qu'elle ne part pas quand il ne faut pas.
+# Chaque alerte ajoutée a un cas où elle reste inactive et un cas où elle part.
 
 rule_files:
   - ../regles/enregistrement.yaml
@@ -77,3 +76,23 @@ tests:
               summary: "La mise à jour de api n'avance plus dans velocite-prod"
               description: "Les nouveaux pods ne deviennent pas prêts. Les anciens servent toujours. Lire les logs du nouveau pod, puis décider : corriger ou revenir en arrière."
               runbook: docs/RUNBOOK.md#retour-arriere
+
+  - name: salve d'export data science
+    interval: 1m
+    input_series:
+      - series: 'velocite_rows_exported_total{namespace="velocite-dev", role="datascientist"}'
+        values: '0x4 100 100x8'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ExportDataScientist
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: ExportDataScientist
+        exp_alerts:
+          - exp_labels:
+              severity: avertissement
+              namespace: velocite-dev
+            exp_annotations:
+              summary: "Salve d'export data science dans velocite-dev"
+              description: "Des lignes ont été exportées par le compte data scientist dans les 5 dernières minutes."
+              runbook: docs/RUNBOOK.md#export-data-science

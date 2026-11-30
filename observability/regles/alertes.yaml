@@ -61,3 +61,28 @@ groups:
           summary: "Aucun bilan réussi depuis plus de 26 h dans {{ $labels.env }}"
           description: "Le CronWorkflow est-il suspendu ? argo -n velocite-{{ $labels.env }} cron list"
           runbook: docs/RUNBOOK.md#reprise-du-bilan
+
+      - alert: ExportDataScientist
+        expr: sum by (namespace) (increase(velocite_rows_exported_total{role="datascientist"}[5m])) > 0
+        labels:
+          severity: avertissement
+        annotations:
+          summary: "Salve d'export data science dans {{ $labels.namespace }}"
+          description: "Des lignes ont été exportées par le compte data scientist dans les 5 dernières minutes."
+          runbook: docs/RUNBOOK.md#export-data-science
+
+  - name: velocite-slo
+    rules:
+      - alert: BudgetErreurConsommeVite
+        expr: velocite:echecs_client:ratio_rate1h > 0.144 and velocite:echecs_client:ratio_rate5m > 0.144
+        labels:
+          severity: critique
+        annotations:
+          summary: >-
+            {{ $labels.namespace }} : le budget d'erreur de {{ $labels.route }}
+            part 14,4 fois trop vite
+          description: >-
+            Plus de 14,4 % d'échecs sur l'heure écoulée et sur les 5
+            dernières minutes. Le tableau de bord VéloCité, panneau
+            disponibilité ; puis kubectl -n {{ $labels.namespace }} get pods.
+          runbook: docs/RUNBOOK.md#budget-erreur
