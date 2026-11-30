@@ -24,6 +24,11 @@ metadata:
   name: bilan-quotidien
 spec:
   entrypoint: bilan
+  activeDeadlineSeconds: 3600
+  synchronization:
+    mutexes:
+      - name: bilan-quotidien
+  onExit: signaler
   serviceAccountName: bilan
   # Le jeton Kubernetes ne va qu'aux conteneurs d'Argo (init, wait), pas au
   # code du batch, qui n'en a pas l'usage. Sans cela, Kubernetes le
@@ -85,22 +90,41 @@ spec:
 
   templates:
     - name: bilan
-      # A FAIRE : un DAG de quatre tâches (extract, check, aggregate,
-      # publish), chacune appelant le template `etape` avec son paramètre
-      # "commande", chacune dépendant de la précédente.
-      steps:
-        - - name: extract
+      dag:
+        tasks:
+          - name: extract
             template: etape
             arguments:
               parameters: [{name: commande, value: extract}]
+          - name: check
+            depends: extract.Succeeded
+            template: etape
+            arguments:
+              parameters: [{name: commande, value: check}]
+          - name: aggregate
+            depends: check.Succeeded
+            template: etape
+            arguments:
+              parameters: [{name: commande, value: aggregate}]
+          - name: publish
+            depends: aggregate.Succeeded
+            template: etape
+            arguments:
+              parameters: [{name: commande, value: publish}]
 
     # Une étape du job.
     - name: etape
       inputs:
         parameters:
           - name: commande
-      # A FAIRE : la stratégie de relance (retryStrategy). Combien d'essais,
-      # à quel rythme, et surtout pour quels codes de sortie.
+      retryStrategy:
+        limit: "3"
+        retryPolicy: Always
+        expression: "lastRetry.exitCode == '75'"
+        backoff:
+          duration: "10s"
+          factor: "2"
+          maxDuration: "1m"
       container:
         image: velocite/batch:1.0.0
         imagePullPolicy: IfNotPresent
