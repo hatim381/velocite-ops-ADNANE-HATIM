@@ -90,12 +90,27 @@ Après avoir défini la phrase :
 ```
 
 Le script vérifie les prérequis (outils, Docker en cgroup v2, phrase), puis
-enchaîne : le cluster (couche 00), les images VéloCité chargées dans kind,
-les outils (couche 10), l'environnement (couche 20). Chaque étape est
-chronométrée ; le relevé s'affiche à la fin. Relancé, il ne change rien.
+enchaîne dans l'ordre : cluster kind, construction et chargement des images,
+outils (couche 10), environnement et secrets (couche 20), applications
+Kubernetes, WorkflowTemplate et CronWorkflow du bilan, puis tests de fumée.
+Il attend les nœuds, le Job d'initialisation et les workloads. Chaque étape
+est chronométrée et le relevé s'affiche à la fin.
 
 Options : `-SansImages` saute la construction des images (déjà chargées) ;
 `-Leger` crée un seul nœud et retire Loki et Alloy (poste à 8 Go).
+
+Pour vérifier qu'une installation existante est déjà conforme sans appliquer
+de changement, utiliser `-Controle` :
+
+```powershell
+./scripts/up.ps1 -Env dev -Controle
+```
+
+Le contrôle lance `tofu plan -detailed-exitcode` sur les trois couches et
+`kubectl diff -k` sur l'overlay. Code 0 / sortie `No changes` et diff vide
+signifient que le second passage ne changerait rien. Un plan avec changements
+ou une différence Kubernetes arrête le script ; examiner la sortie avant
+tout nouvel `apply`.
 
 ## 4. Les étapes, une par une
 
@@ -204,6 +219,22 @@ ne sont pas copiés dans ce document. Seuls les flux nécessaires entre
 services sont ouverts par les NetworkPolicy, les autres restent fermés.
 
 ## 6. Tout détruire
+
+La destruction supprime le cluster kind et tous ses environnements Kubernetes,
+y compris leurs données persistantes. Vérifier que les données utiles ont une
+sauvegarde SQL conservée hors de Git avant de continuer. Depuis la racine du
+dépôt :
+
+```powershell
+./scripts/down.ps1
+```
+
+Le script demande de confirmer en tapant `oui`, détruit la couche cluster,
+puis efface les states devenus obsolètes des couches 10 et 20. Pour refuser,
+taper toute autre réponse : rien ne sera détruit. `./scripts/down.ps1 -Force`
+saute la confirmation et ne doit être utilisé qu'en connaissance de cause.
+Les fichiers locaux ignorés par Git, notamment les sauvegardes et les
+secrets générés, ne sont pas envoyés ni supprimés par ce script.
 
 ## 7. Quand ça bloque
 

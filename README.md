@@ -61,14 +61,16 @@ vous écrivez au fil des ateliers.
 
 ## Les preuves
 
-A FAIRE (30 novembre) : pour chaque affirmation sur la plateforme, la
-commande qui la prouve. Au minimum :
+Les preuves ci-dessous relient chaque affirmation à une commande et au résultat
+attendu. Les commandes s'exécutent depuis la racine du dépôt ; pour les
+commandes de déploiement, définir d'abord la phrase du state comme indiqué
+dans `docs/DEPLOIEMENT.md`.
 
 | Ce qu'on affirme | Commande | Ce qu'on doit voir |
 |---|---|---|
-| La plateforme renaît depuis zéro en une commande | | |
-| Un second passage ne change rien | | |
-| Le durcissement tient sur le cluster | | |
-| Une mise à jour qui casse ne coupe pas le service | | |
-| Le bilan reprend sans dupliquer | | |
-| Les alertes se déclenchent quand il faut | | |
+| La plateforme renaît depuis zéro en une commande | `./scripts/up.ps1 -Env dev` | Les étapes se terminent ; le Job d'initialisation et les workloads sont prêts ; les tests de fumée passent. |
+| Un second passage ne change rien | `./scripts/up.ps1 -Env dev -Controle` | Les trois plans OpenTofu annoncent `No changes` (code 0) et `kubectl diff -k deploy/overlays/dev` est vide. |
+| Le durcissement tient sur le cluster | `./scripts/smoke.ps1 -Env dev` | Tous les contrôles sont OK, notamment Pod Security `restricted` et l'accès PostgreSQL refusé au pod non autorisé. |
+| Une mise à jour qui casse ne coupe pas le service | Pendant le scénario de mise à jour bloquée : `./scripts/smoke.ps1 -Env dev -PendantIncident` | Le service répond encore en HTTPS pendant que l'ancien réplica sert les clients ; suivre ensuite le runbook « Retour arrière ». |
+| Le bilan reprend sans dupliquer | `argo -n velocite-dev get NOM_DU_WORKFLOW`, puis `./scripts/compter-bilan.ps1 -Date 2026-03-12 -Env dev` | `Succeeded`, tentative rejouée visible après le code 75, et nombre de lignes du bilan cohérent dans `daily_region_stats`. |
+| Les alertes se déclenchent quand il faut | `./scripts/promtool.ps1 test rules observability/tests/alertes_test.yaml` et `./scripts/promtool.ps1 test rules observability/tests/slo_test.yaml` | `SUCCESS` ; les tests couvrent les cas où les alertes restent inactives et ceux où elles se déclenchent. |
